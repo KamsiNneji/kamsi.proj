@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>SafeShare</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <style>
+    body { font-family: system-ui, -apple-system, Roboto, "Segoe UI", Arial; padding: 28px; max-width:800px; margin:auto; }
+    h1 { margin-bottom: 8px; }
+    label { display:block; margin-top:12px; }
+    input[type="file"] { margin-top:6px; }
+    input, button, textarea { font-size: 14px; padding:8px; }
+    button { margin-top:12px; }
+    .info { color:#444; margin-top:8px; font-size:13px; }
+    .success { color: green; margin-top:8px; }
+    .error { color: darkred; margin-top:8px; }
+  </style>
+</head>
+<body>
+
+  <h1>SafeShare — Encrypt a file locally</h1>
+  <p class="info">This page encrypts files in your browser. Secure files with ease.</p>
+
+  <label>Choose file to encrypt
+    <input id="file" type="file" />
+  </label>
+
+  <label>Password (use a strong password)
+    <input id="pass" type="password" placeholder="Enter password" autocomplete="new-password" />
+  </label>
+
+  <label>Iterations
+    <input id="iterations" type="number" value="250000" min="10000" step="10000"/>
+  </label>
+
+  <button id="encryptBtn">Encrypt & Download</button>
+
+  <div id="status" class="info"></div>
+
+<script>
+/*
+  Browser-side file encryption:
+  - KDF: PBKDF2 with random 16-byte salt, iterations from UI, SHA-256
+  - Key: derived to AES-GCM-256
+  - AES-GCM IV: random 12 bytes
+  - Output: JSON with base64 fields { version, filename, salt, iv, iterations, ciphertext, mime }
+  - Downloaded filename: original + ".enc.json"
+*/
+
+function toBase64(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))); }
+function fromBase64(b64){
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+  return arr.buffer;
+}
+async function deriveKeyFromPass(passphrase, salt, iterations){
+  const enc = new TextEncoder();
+  const passKey = await crypto.subtle.importKey("raw", enc.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    passKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt","decrypt"]
+  );
+}
+
+document.getElementById('encryptBtn').addEventListener('click', async () => {
+  const fileInput = document.getElementById('file');
+  const pass = document.getElementById('pass').value;
+  const iter = parseInt(document.getElementById('iterations').value, 10) || 250000;
+  const status = document.getElementById('status');
+  status.className = 'info';
+  status.textContent = '';
+
+  if (!fileInput.files.length) { status.className='error'; status.textContent='Choose a file first.'; return; }
+  if (!pass) { status.className='error'; status.textContent='Enter a passphrase.'; return; }
+  if (iter < 10000) { status.className='error'; status.textContent='Use at least 10,000 iterations.'; return; }
+
+  const file = fileInput.files[0];
+  status.textContent = `Reading "${file.name}" (${file.size} bytes)...`;
+
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    // generate salt & iv
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+
+    status.textContent = 'Deriving key (this may take a few seconds)...';
+    const key = await deriveKeyFromPass(pass, salt.buffer, iter);
+
+    status.textContent = 'Encrypting...';
+    const cipherBuffer = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv.buffer }, key, arrayBuffer);
+
+    // build JSON package
+    const out = {
+      version: 1,
+      filename: file.name,
+      mime: file.type || 'application/octet-stream',
+      iterations: iter,
+      salt: toBase64(salt.buffer),
+      iv: toBase64(iv.buffer),
+      ciphertext: toBase64(cipherBuffer)
+    };
+
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    const downloadName = file.name + '.enc.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = downloadName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    status.className='success';
+    status.textContent = `Encrypted and downloaded as "${downloadName}". Share that file safely along with the passphrase (over a separate channel).`;
+  } catch (err) {
+    console.error(err);
+    status.className='error';
+    status.textContent = 'Encryption failed: ' + (err.message || err);
+  }
+});
+</script>
+</body>
+</html>

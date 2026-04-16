@@ -1,0 +1,47 @@
+AS Roma Rebuild
+Formation:: 4-4-2
+
+Team Allocation
+GOALKEEPERS       [3]
+CENTREBACKS       [4]
+FULLBACKS         [4]
+CENTREMIDFIELDERS [4]
+WINGERS           [4]
+FORWARDS          [4]
+
+GOALKEEPERS
+1 Mike Svilar
+2 Edouard Mendy
+3
+
+CENTREBACKS
+1 Joane Gadou
+2 Gianluca Mancini
+3 Evan Ndicka
+4 Kostantinos Koulirekis
+
+FULLBACKS
+1 Daniel Svensson
+2 Angelino
+3 Jackson Tchatchoua
+4 Wesley
+
+CENTREMIDFIELDERS
+1 Arthur Veerman
+2 Leon Goretzka
+3 Matias Soule 
+4 Nadiem Amiri
+
+WINGERS
+1 Leon Bailey
+2 Kerim Alajbegovic
+3 Yankuba Minteh
+4 Inaki Williams 
+
+FORWARDS
+1 Artem Dovybk
+2 Paulo Dybala
+3 Joshua Zirkzee
+4 Endrick
+
+

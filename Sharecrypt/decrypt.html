@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>SafeShare</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <style>
+    body { font-family: system-ui, -apple-system, Roboto, "Segoe UI", Arial; padding: 28px; max-width:800px; margin:auto; }
+    h1 { margin-bottom: 8px; }
+    input, button { font-size:14px; padding:8px; }
+    label { display:block; margin-top:12px; }
+    .info { color:#444; margin-top:8px; font-size:13px; }
+    .error { color: darkred; margin-top:8px; }
+  </style>
+</head>
+<body>
+  <h1>Decrypt</h1>
+  <p class="info">Open the encrypted `.enc.json` file produced earlier, enter the passphrase, and download the decrypted file.</p>
+
+  <label>Choose encrypted package (.enc.json)
+    <input id="file" type="file" accept=".json,.enc,.enc.json" />
+  </label>
+
+  <label>Password
+    <input id="pass" type="password" placeholder="Enter password" />
+  </label>
+
+  <button id="decryptBtn">Decrypt & Download</button>
+  <div id="status" class="info"></div>
+
+<script>
+function fromBase64(b64){
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+  return arr.buffer;
+}
+async function deriveKeyFromPass(passphrase, salt, iterations){
+  const enc = new TextEncoder();
+  const passKey = await crypto.subtle.importKey("raw", enc.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    passKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt","decrypt"]
+  );
+}
+
+document.getElementById('decryptBtn').addEventListener('click', async () => {
+  const f = document.getElementById('file').files[0];
+  const pass = document.getElementById('pass').value;
+  const status = document.getElementById('status');
+  status.className = 'info';
+  status.textContent = '';
+
+  if (!f) { status.className='error'; status.textContent='Choose an encrypted package first.'; return; }
+  if (!pass) { status.className='error'; status.textContent='Enter passphrase.'; return; }
+
+  try {
+    status.textContent = 'Reading package...';
+    const txt = await f.text();
+    const pkg = JSON.parse(txt);
+
+    if (!pkg.salt || !pkg.iv || !pkg.ciphertext) throw new Error('Invalid package format.');
+
+    const salt = fromBase64(pkg.salt);
+    const iv = fromBase64(pkg.iv);
+    const ct = fromBase64(pkg.ciphertext);
+    const iterations = pkg.iterations || 250000;
+    const filename = pkg.filename || 'decrypted.bin';
+    status.textContent = 'Deriving key...';
+    const key = await deriveKeyFromPass(pass, salt, iterations);
+    status.textContent = 'Decrypting...';
+
+    let plaintext;
+    try {
+      plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+    } catch (err) {
+      throw new Error('Decryption failed (wrong passphrase or corrupted file).');
+    }
+
+    const blob = new Blob([plaintext], { type: pkg.mime || 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    status.className = 'success';
+    status.textContent = `Decrypted and downloaded "${filename}".`;
+  } catch (err) {
+    console.error(err);
+    status.className='error';
+    status.textContent = 'Error: ' + (err.message || err);
+  }
+});
+</script>
+</body>
+</html>
